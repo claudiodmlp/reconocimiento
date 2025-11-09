@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web Speech API - Voz a Texto Mejorado</title>
+    <style>
+        /* --- ESTILOS GENERALES Y RESPONSIVOS --- */
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f4f4f9;
+            color: #333;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh; /* Asegura que el cuerpo ocupe toda la altura */
+            box-sizing: border-box;
+        }
+
+        h1 {
+            color: #007bff;
+            margin-bottom: 5px;
+        }
+
+        /* Contenedor principal para centrar y limitar ancho en pantallas grandes */
+        .container {
+            width: 100%;
+            max-width: 900px;
+        }
+
+        /* --- CONTROLES DE ESTILO --- */
+        .controls {
+            display: flex;
+            flex-wrap: wrap; /* Permite que los controles se apilen en móviles */
+            gap: 15px;
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            background-color: #fff;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .control-group label {
+            font-weight: bold;
+            font-size: 0.95em;
+        }
+
+        .control-group input[type="range"],
+        .control-group input[type="color"] {
+            cursor: pointer;
+        }
+
+        /* --- BOTÓN DE INICIO/STOP --- */
+        #startButton {
+            padding: 12px 25px;
+            font-size: 1.1em;
+            cursor: pointer;
+            background-color: #28a745; /* Verde */
+            color: white;
+            border: none;
+            border-radius: 5px;
+            transition: background-color 0.3s ease;
+            width: 100%; /* Ocupa todo el ancho en el contenedor */
+            max-width: 300px; /* Limita el ancho máximo */
+            margin-bottom: 15px;
+        }
+
+        #startButton:hover {
+            background-color: #1e7e34;
+        }
+
+        /* --- ESTADO Y SALIDA --- */
+        #status {
+            margin: 15px 0;
+            font-weight: bold;
+            font-size: 1.1em;
+            color: #dc3545; /* Rojo inicial */
+        }
+
+        /* Campo de transcripción (#output) - Clave para el scroll y la visibilidad */
+        #output {
+            margin-top: 10px;
+            padding: 20px;
+            border: 2px solid #007bff;
+            min-height: 200px;
+            max-height: 50vh; /* Ocupa un máximo del 50% del viewport height */
+            text-align: left;
+            white-space: pre-wrap;
+            background-color: #ffffff;
+            border-radius: 8px;
+            overflow-y: auto; /* Habilita el desplazamiento vertical si el contenido excede max-height */
+            width: 100%;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transition: font-size 0.3s, color 0.3s; /* Transiciones suaves */
+            box-sizing: border-box;
+        }
+
+        /* --- Media Query para adaptabilidad en pantallas más pequeñas --- */
+        @media (max-width: 600px) {
+            body {
+                padding: 10px;
+            }
+
+            .controls {
+                flex-direction: column;
+                gap: 10px;
+                padding: 10px;
+            }
+
+            .control-group {
+                width: 100%;
+                justify-content: space-between;
+            }
+
+            #startButton {
+                width: 100%;
+                max-width: none;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>🎙️ Reconocimiento de Voz (Speech to Text)</h1>
+        <p>Haz clic en el botón y comienza a hablar. Usa los controles para personalizar la vista.</p>
+
+        <div class="controls">
+            <div class="control-group">
+                <label for="fontSize">Tamaño del Texto:</label>
+                <input type="range" id="fontSize" min="12" max="36" value="18">
+                <span id="fontSizeValue">18px</span>
+            </div>
+            <div class="control-group">
+                <label for="textColor">Color del Texto:</label>
+                <input type="color" id="textColor" value="#333333">
+            </div>
+        </div>
+
+        <button id="startButton">Iniciar Reconocimiento</button>
+
+        <div id="status">Estado: Detenido</div>
+
+        <div id="output">El texto reconocido aparecerá aquí...</div>
+    </div>
+
+    <script>
+        // --- LÓGICA DE ESTILOS ---
+        const outputDiv = document.getElementById('output');
+        const fontSizeControl = document.getElementById('fontSize');
+        const fontSizeValueSpan = document.getElementById('fontSizeValue');
+        const textColorControl = document.getElementById('textColor');
+
+        // Aplicar estilos iniciales
+        outputDiv.style.fontSize = fontSizeControl.value + 'px';
+        outputDiv.style.color = textColorControl.value;
+
+        // Evento para cambiar el tamaño de la fuente
+        fontSizeControl.addEventListener('input', () => {
+            const size = fontSizeControl.value;
+            outputDiv.style.fontSize = size + 'px';
+            fontSizeValueSpan.textContent = size + 'px';
+        });
+
+        // Evento para cambiar el color del texto
+        textColorControl.addEventListener('input', () => {
+            outputDiv.style.color = textColorControl.value;
+        });
+
+        // --- LÓGICA DEL SPEECH RECOGNITION (similar a la versión anterior) ---
+        window.SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const statusDiv = document.getElementById('status');
+        const startButton = document.getElementById('startButton');
+
+        if (window.SpeechRecognition) {
+            const recognition = new SpeechRecognition();
+
+            recognition.continuous = true;
+            recognition.lang = 'es-ES';
+            recognition.interimResults = false;
+
+            let finalTranscript = '';
+
+            recognition.onstart = function() {
+                statusDiv.textContent = 'Estado: Escuchando... 🔴';
+                statusDiv.style.color = '#28a745'; /* Verde */
+                startButton.textContent = 'Detener Reconocimiento';
+            }
+
+            recognition.onresult = function(event) {
+                let interimTranscript = '';
+                for (let i = event.resultIndex; i < event.results.length; i++) {
+                    const transcript = event.results[i][0].transcript;
+                    if (event.results[i].isFinal) {
+                        finalTranscript += transcript + '.\n';
+                    } else {
+                        interimTranscript += transcript;
+                    }
+                }
+
+                outputDiv.textContent = finalTranscript + interimTranscript;
+                // Hace scroll automáticamente al final del contenido
+                outputDiv.scrollTop = outputDiv.scrollHeight;
+            }
+
+            recognition.onerror = function(event) {
+                statusDiv.textContent = `Estado: Error ❌ - ${event.error}`;
+                statusDiv.style.color = '#dc3545'; /* Rojo */
+                console.error('Error de Reconocimiento:', event.error);
+                startButton.textContent = 'Iniciar Reconocimiento';
+            }
+
+            recognition.onend = function() {
+                statusDiv.textContent = 'Estado: Detenido';
+                statusDiv.style.color = '#dc3545'; /* Rojo */
+                startButton.textContent = 'Iniciar Reconocimiento';
+            }
+
+            startButton.addEventListener('click', function() {
+                if (startButton.textContent === 'Iniciar Reconocimiento') {
+                    finalTranscript = '';
+                    outputDiv.textContent = 'El texto reconocido aparecerá aquí...';
+                    recognition.start();
+                } else {
+                    recognition.stop();
+                }
+            });
+
+        } else {
+            document.body.innerHTML = '<h1>API NO SOPORTADA</h1><p>Tu navegador no soporta el Web Speech API. Por favor, usa una versión reciente de Google Chrome.</p>';
+        }
+
+    </script>
+</body>
+</html>
